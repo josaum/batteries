@@ -69,6 +69,36 @@ protected abbrev count := Char.max - Char.maxSurrogate + Char.minSurrogate
   | .inl h => simp only [toNat_val] at h; grind
   | .inr ⟨h, _⟩ => simp only [toNat_val] at h; grind
 
+/-- Checks whether a character is in the ASCII range, that is, its code point is less than 128. -/
+@[inline, expose, implicit_reducible] def isAscii (c : Char) : Bool := c.val < 128
+
+theorem isAscii_iff_toNat_lt {c : Char} : c.isAscii ↔ c.toNat < 128 := by
+  simp [isAscii, UInt32.lt_iff_toNat_lt]
+
+theorem isAscii_of_isUpper {c : Char} (h : c.isUpper) : c.isAscii := by
+  simp [isUpper, UInt32.le_iff_toNat_le] at h
+  simp [isAscii, UInt32.lt_iff_toNat_lt]; grind
+
+theorem isAscii_of_isLower {c : Char} (h : c.isLower) : c.isAscii := by
+  simp [isLower, UInt32.le_iff_toNat_le] at h
+  simp [isAscii, UInt32.lt_iff_toNat_lt]; grind
+
+theorem isAscii_of_isAlpha {c : Char} (h : c.isAlpha) : c.isAscii := by
+  simp only [isAlpha, Bool.or_eq_true] at h
+  exact h.elim isAscii_of_isUpper isAscii_of_isLower
+
+theorem isAscii_of_isDigit {c : Char} (h : c.isDigit) : c.isAscii := by
+  simp [isDigit, UInt32.le_iff_toNat_le] at h
+  simp [isAscii, UInt32.lt_iff_toNat_lt]; grind
+
+theorem isAscii_of_isAlphanum {c : Char} (h : c.isAlphanum) : c.isAscii := by
+  simp only [isAlphanum, Bool.or_eq_true] at h
+  exact h.elim isAscii_of_isAlpha isAscii_of_isDigit
+
+theorem isAscii_of_isWhitespace {c : Char} (h : c.isWhitespace) : c.isAscii := by
+  simp only [isWhitespace, Bool.or_eq_true, decide_eq_true_eq] at h
+  rcases h with ((h | h) | h) | h <;> subst h <;> rfl
+
 /-- Returns `true` if `p` returns true for every `Char`. -/
 protected def all (p : Char → Bool) : Bool :=
   Nat.all Char.minSurrogate (fun c h₁ => p <| Char.ofNatAux c <| .inl h₁) &&
@@ -160,3 +190,41 @@ instance (P : Char → Prop) [DecidablePred P] : Decidable (∃ c, P c) :=
   | true => isTrue <|
       match exists_eq_true_of_any_eq_true h with
       | ⟨c, hc⟩ => ⟨c, of_decide_eq_true hc⟩
+
+theorem forall_toNat_lt_iff {n : Nat} {P : Char → Prop} :
+    (∀ c : Char, c.toNat < n → P c) ↔ ∀ k, k < n → ∀ h : k.isValidChar, P (.ofNatAux k h) := by
+  constructor
+  · intro H k hk h
+    exact H _ (by simpa using hk)
+  · intro H c hc
+    have hv : c.toNat.isValidChar := c.valid
+    have := H c.toNat hc hv
+    rwa [← ofNat_toNat c, ofNat, dite_eq_left hv]
+
+theorem exists_toNat_lt_iff {n : Nat} {P : Char → Prop} :
+    (∃ c : Char, c.toNat < n ∧ P c) ↔ ∃ k, k < n ∧ ∃ h : k.isValidChar, P (.ofNatAux k h) := by
+  constructor
+  · intro ⟨c, hc, h⟩
+    have hv : c.toNat.isValidChar := c.valid
+    refine ⟨c.toNat, hc, hv, ?_⟩
+    rwa [← ofNat_toNat c, ofNat, dite_eq_left hv] at h
+  · intro ⟨k, hk, h, hP⟩
+    exact ⟨_, by simpa using hk, hP⟩
+
+instance (priority := high) decidableBallToNatLT (n : Nat) (P : Char → Prop) [DecidablePred P] :
+    Decidable (∀ c : Char, c.toNat < n → P c) :=
+  decidable_of_iff _ forall_toNat_lt_iff.symm
+
+instance (priority := high) decidableBallValLT (n : UInt32) (P : Char → Prop) [DecidablePred P] :
+    Decidable (∀ c : Char, c.val < n → P c) :=
+  decidable_of_iff (∀ c : Char, c.toNat < n.toNat → P c) <| by
+    simp only [UInt32.lt_iff_toNat_lt, toNat_val]
+
+instance (priority := high) decidableBexToNatLT (n : Nat) (P : Char → Prop) [DecidablePred P] :
+    Decidable (∃ c : Char, c.toNat < n ∧ P c) :=
+  decidable_of_iff _ exists_toNat_lt_iff.symm
+
+instance (priority := high) decidableBexValLT (n : UInt32) (P : Char → Prop) [DecidablePred P] :
+    Decidable (∃ c : Char, c.val < n ∧ P c) :=
+  decidable_of_iff (∃ c : Char, c.toNat < n.toNat ∧ P c) <| by
+    simp only [UInt32.lt_iff_toNat_lt, toNat_val]
